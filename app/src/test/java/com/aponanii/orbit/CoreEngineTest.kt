@@ -44,7 +44,7 @@ class CoreEngineTest {
     @Test
     fun orbitShiftClampsToThreeOrbitsAndTriggersHaptics() {
         val haptics = CountingHaptics()
-        val engine = CoreEngine(haptics)
+        val engine = CoreEngine(haptics = haptics)
 
         assertEquals(1, engine.world.player.orbit)
         engine.commands.enqueue(CommandQueue.CMD_SHIFT_OUT)
@@ -62,7 +62,7 @@ class CoreEngineTest {
     @Test
     fun overdriveRequiresFullChargeAndActivatesWaveAndHaptics() {
         val haptics = CountingHaptics()
-        val engine = CoreEngine(haptics)
+        val engine = CoreEngine(haptics = haptics)
 
         engine.triggerOverdrive()
         assertEquals(0f, engine.world.player.overdrive, 1e-4f)

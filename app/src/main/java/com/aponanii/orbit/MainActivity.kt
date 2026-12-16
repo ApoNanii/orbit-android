@@ -46,6 +46,8 @@ import com.aponanii.orbit.engine.ControlMode
 import com.aponanii.orbit.engine.CoreEngine
 import com.aponanii.orbit.engine.EngineHudSnapshot
 import com.aponanii.orbit.engine.GameState
+import com.aponanii.orbit.engine.PlayMode
+import com.aponanii.orbit.engine.RunEndSummary
 import com.aponanii.orbit.platform.HapticManager
 import com.aponanii.orbit.platform.TouchInputController
 import com.aponanii.orbit.render.OrbitGLSurfaceView
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             OrbitTheme {
-                Phase2EngineHost(
+                Phase3GameplayHost(
                     glSurfaceView = surfaceView,
                     engine = engine,
                     touchController = touchController,
@@ -97,7 +99,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        // Pause automatique garantie (appel téléphonique, verrouillage, changement d'app)
         engine.onAppBackgrounded()
         touchController.resetPointers()
         glView?.onPause()
@@ -134,7 +135,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Phase2EngineHost(
+private fun Phase3GameplayHost(
     glSurfaceView: OrbitGLSurfaceView,
     engine: CoreEngine,
     touchController: TouchInputController,
@@ -152,7 +153,7 @@ private fun Phase2EngineHost(
             modifier = Modifier.fillMaxSize()
         )
 
-        // HUD minimaliste de contrôle moteur (Phase 2)
+        // HUD en jeu
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -160,15 +161,78 @@ private fun Phase2EngineHost(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Barre supérieure
+            // Zone haute : Niveau, Gimmick, Score, Progression, Pouvoirs actifs + Pause
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HudChip(text = "ORBITE ${hud.orbit + 1}/3", accent = OrbitColors.Cyan)
-                    HudChip(text = "${hud.fps} FPS", accent = OrbitColors.Mint)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HudChip(
+                            text = hud.lvlLabel,
+                            accent = if (hud.isBossBar) OrbitColors.Pink else OrbitColors.Cyan
+                        )
+                        HudChip(text = hud.gimmickLabel, accent = OrbitColors.TextMuted)
+                        if (hud.combo > 1) {
+                            HudChip(text = "x${hud.combo}", accent = OrbitColors.Gold)
+                        }
+                    }
+
+                    // Score + barre de progression
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OrbitColors.GlassSurface)
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${hud.score}",
+                                color = OrbitColors.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = hud.subMeta,
+                                color = OrbitColors.Gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.12f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(hud.progressPct / 100f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (hud.isBossBar) OrbitColors.Pink else OrbitColors.Cyan)
+                            )
+                        }
+                    }
+
+                    // Pouvoirs actifs
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (hud.shieldSec > 0) HudChip("🛡 ${hud.shieldSec}s", OrbitColors.Mint)
+                        if (hud.magnetSec > 0) HudChip("🧲 ${hud.magnetSec}s", OrbitColors.Violet)
+                        if (hud.slowSec > 0) HudChip("⏳ ${hud.slowSec}s", Color(0xFF66B3FF))
+                    }
                 }
 
                 Box(
@@ -205,7 +269,7 @@ private fun Phase2EngineHost(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     QuickTogglePill(
@@ -218,17 +282,50 @@ private fun Phase2EngineHost(
                         }
                     )
                     QuickTogglePill(
-                        label = if (hapticsEnabled) "Vibrations : ON" else "Vibrations : OFF",
+                        label = if (hapticsEnabled) "Vibr. ON" else "Vibr. OFF",
                         onClick = {
                             hapticsEnabled = !hapticsEnabled
                             haptics.enabled = hapticsEnabled
                         }
                     )
+                    QuickTogglePill(
+                        label = "∞ Infini",
+                        onClick = { engine.commands.enqueue(CommandQueue.CMD_START_ENDLESS) }
+                    )
+                    QuickTogglePill(
+                        label = "📅 Défi",
+                        onClick = { engine.commands.enqueue(CommandQueue.CMD_START_DAILY) }
+                    )
                 }
             }
         }
 
-        // Overlay Pause (déclenché par bouton ou automatiquement en arrière-plan)
+        // Bannière centrale (Niveau / Boss / Événement)
+        if (hud.bannerText.isNotEmpty() && hud.state == GameState.PLAYING) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 20.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(OrbitColors.GlassSurface)
+                    .border(
+                        1.5.dp,
+                        if (hud.bannerIsBoss) OrbitColors.Pink else OrbitColors.Cyan,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = hud.bannerText,
+                    color = if (hud.bannerIsBoss) OrbitColors.Pink else OrbitColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        // Modale Pause
         if (hud.state == GameState.PAUSED) {
             Box(
                 modifier = Modifier
@@ -245,42 +342,146 @@ private fun Phase2EngineHost(
                         .padding(horizontal = 28.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = "PAUSE",
-                        color = OrbitColors.Cyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp
-                    )
+                    Text("PAUSE", color = OrbitColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Partie en attente",
-                        color = OrbitColors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Mode tactile : ${controlMode.labelFr}",
-                        color = OrbitColors.TextMuted,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Text("En attente", color = OrbitColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { engine.commands.enqueue(CommandQueue.CMD_RESUME) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OrbitColors.Cyan,
-                            contentColor = OrbitColors.SpaceBg
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = OrbitColors.Cyan, contentColor = OrbitColors.SpaceBg),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(0.75f)
+                        modifier = Modifier.fillMaxWidth(0.8f)
                     ) {
                         Text("REPRENDRE ▶", fontWeight = FontWeight.Black)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { engine.commands.enqueue(CommandQueue.CMD_RESTART) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0x22FFFFFF), contentColor = OrbitColors.TextPrimary),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(0.8f)
+                    ) {
+                        Text("Recommencer", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+
+        // Modale Fin de niveau (Victoire 3★ / Défaite)
+        val endSummary = hud.endSummary
+        if ((hud.state == GameState.VICTORY || hud.state == GameState.GAMEOVER) && endSummary != null) {
+            EndScreenOverlay(
+                summary = endSummary,
+                onNextLevel = {
+                    engine.commands.enqueue(CommandQueue.CMD_START_CAMPAIGN, (endSummary.levelNum + 1).coerceAtMost(100))
+                },
+                onReplay = { engine.commands.enqueue(CommandQueue.CMD_RESTART) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EndScreenOverlay(
+    summary: RunEndSummary,
+    onNextLevel: () -> Unit,
+    onReplay: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xBA040816)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxWidth(0.9f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(OrbitColors.GlassSurface)
+                .border(
+                    1.5.dp,
+                    if (summary.victory) OrbitColors.Gold else OrbitColors.Pink,
+                    RoundedCornerShape(24.dp)
+                )
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val kicker = when (summary.playMode) {
+                PlayMode.DAILY -> "📅 DÉFI DU JOUR • ${summary.chapterName}"
+                PlayMode.ENDLESS -> "MODE INFINI"
+                PlayMode.CAMPAIGN -> "NIVEAU ${summary.levelNum}/100 • ${summary.chapterName}"
+            }
+            Text(kicker, color = OrbitColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (summary.victory) {
+                    if (summary.levelNum == 100) "Campagne terminée ! 👑" else "Niveau réussi !"
+                } else "Impact !",
+                color = OrbitColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black
+            )
+
+            if (summary.playMode == PlayMode.CAMPAIGN) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (s in 1..3) {
+                        val lit = summary.victory && s <= summary.starsEarned
+                        Text("★", fontSize = 30.sp, color = if (lit) OrbitColors.Gold else Color.White.copy(alpha = 0.2f))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HudChip("+${summary.gemsEarned} 💎", OrbitColors.Cyan)
+                if (summary.victory && summary.streak >= 2) HudChip("🔥 Série ×${summary.streak}", OrbitColors.Gold)
+                if (summary.isNewRecord) HudChip("★ Record !", OrbitColors.Mint)
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                StatCell("Score", "${summary.score}")
+                StatCell("Combo", "x${summary.maxCombo}")
+                StatCell("Frôlements", "${summary.nearMisses}")
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            if (summary.victory && summary.hasNext) {
+                Button(
+                    onClick = onNextLevel,
+                    colors = ButtonDefaults.buttonColors(containerColor = OrbitColors.Cyan, contentColor = OrbitColors.SpaceBg),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("NIVEAU SUIVANT →", fontWeight = FontWeight.Black)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Button(
+                onClick = onReplay,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (summary.victory && summary.hasNext) Color(0x22FFFFFF) else OrbitColors.Cyan,
+                    contentColor = if (summary.victory && summary.hasNext) OrbitColors.TextPrimary else OrbitColors.SpaceBg
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (summary.victory) "REJOUER ↻" else "RÉESSAYER ↻", fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = OrbitColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = OrbitColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -289,13 +490,13 @@ private fun HudChip(text: String, accent: Color) {
     Text(
         text = text,
         color = accent,
-        fontSize = 12.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.ExtraBold,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(OrbitColors.GlassSurface)
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     )
 }
 
@@ -304,14 +505,14 @@ private fun QuickTogglePill(label: String, onClick: () -> Unit) {
     Text(
         text = label,
         color = OrbitColors.TextMuted,
-        fontSize = 11.sp,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(OrbitColors.GlassSurface)
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     )
 }
 
