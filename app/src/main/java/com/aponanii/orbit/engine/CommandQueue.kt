@@ -58,5 +58,7 @@ class CommandQueue(capacity: Int = 32) {
         const val CMD_GO_MENU = 9
         const val CMD_RESTART = 10
         const val CMD_SELECT_LEVEL = 11
+        const val CMD_FINISH_TUTORIAL = 12
+        const val CMD_REPLAY_TUTORIAL = 13
     }
 }

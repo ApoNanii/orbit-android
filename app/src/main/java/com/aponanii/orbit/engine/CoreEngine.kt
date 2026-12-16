@@ -61,6 +61,7 @@ data class EngineHudSnapshot(
     val overdriveActive: Boolean = false,
     val bannerText: String = "",
     val bannerIsBoss: Boolean = false,
+    val tutorialStep: Int = 0, // 0: inactif, 1: orbite, 2: étoile/frôlement, 3: surcharge
     val endSummary: RunEndSummary? = null,
     val latestToast: ToastNotification? = null,
     val fps: Int = 60
@@ -164,6 +165,8 @@ class CoreEngine(
     private var bannerTime: Float = 0f
     private var bannerText: String = ""
     private var bannerIsBoss: Boolean = false
+    var tutorialStep: Int = 0
+        private set
     private var lastEndSummary: RunEndSummary? = null
     private var toastSeq: Long = 0L
     private var latestToast: ToastNotification? = null
@@ -187,6 +190,24 @@ class CoreEngine(
             world.resetForRun()
             emitHudIfChanged(force = true)
         }
+    }
+
+    fun saveProfileNow() {
+        profileStore.save(profile)
+    }
+
+    fun finishTutorial() {
+        tutorialStep = 0
+        profile.tutorialDone = true
+        profileStore.save(profile)
+        emitHudIfChanged(force = true)
+    }
+
+    fun replayTutorial() {
+        profile.tutorialDone = false
+        tutorialStep = 0
+        profileStore.save(profile)
+        startCampaignLevel(1)
     }
 
     fun onAppBackgrounded() {
@@ -313,6 +334,9 @@ class CoreEngine(
             GameState.PLAYING -> {
                 if (prev == GameState.MENU || prev == GameState.GAMEOVER || prev == GameState.VICTORY) {
                     resetRun()
+                }
+                if (!profile.tutorialDone && tutorialStep == 0) {
+                    tutorialStep = 1
                 }
                 audio.startMusic()
             }
@@ -476,6 +500,7 @@ class CoreEngine(
         p.transT = 0f
 
         world.coreReact.pulse = min(1f, world.coreReact.pulse + 0.35f)
+        if (tutorialStep == 1) tutorialStep = 2
         audio.playSwitch(dir)
         haptics.onOrbitShift()
         emitHudIfChanged(force = false)
@@ -488,6 +513,7 @@ class CoreEngine(
 
         p.overdriveCharge = 0f
         p.overdrive = OrbitConfig.OVERDRIVE_DUR_SEC
+        if (tutorialStep == 3) finishTutorial()
 
         val px = cos(p.angle) * p.r
         val py = sin(p.angle) * p.r
@@ -547,6 +573,9 @@ class CoreEngine(
     }
 
     fun checkGoalCompletion() {
+        if (tutorialStep == 2 && (starsCollected > 0 || nearMisses > 0)) {
+            tutorialStep = 3
+        }
         if (playMode != PlayMode.CAMPAIGN || state != GameState.PLAYING) return
         when (spec.goalType) {
             LevelGoalType.STARS -> if (starsCollected >= spec.goalTarget) setState(GameState.VICTORY)
@@ -751,6 +780,8 @@ class CoreEngine(
                     setState(GameState.PLAYING)
                 }
                 CommandQueue.CMD_SELECT_LEVEL -> if (arg > 0) selectLevel(arg)
+                CommandQueue.CMD_FINISH_TUTORIAL -> finishTutorial()
+                CommandQueue.CMD_REPLAY_TUTORIAL -> replayTutorial()
             }
         }
     }
@@ -966,6 +997,7 @@ class CoreEngine(
         val slWarn = p.slow > 0f && p.slow <= 2.0f
         val progInt = progress.toInt().coerceIn(0, 100)
 
+        val activeTuto = if (state == GameState.PLAYING) tutorialStep else 0
         val prev = _hudState.value
         if (force ||
             prev.state != state ||
@@ -989,6 +1021,7 @@ class CoreEngine(
             prev.overdriveActive != isOver ||
             prev.bannerText != bannerText ||
             prev.bannerIsBoss != bannerIsBoss ||
+            prev.tutorialStep != activeTuto ||
             prev.endSummary != lastEndSummary ||
             prev.latestToast != latestToast ||
             prev.fps != currentFps
@@ -1015,6 +1048,7 @@ class CoreEngine(
                 overdriveActive = isOver,
                 bannerText = bannerText,
                 bannerIsBoss = bannerIsBoss,
+                tutorialStep = activeTuto,
                 endSummary = lastEndSummary,
                 latestToast = latestToast,
                 fps = currentFps
