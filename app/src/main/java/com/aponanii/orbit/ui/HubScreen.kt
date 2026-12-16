@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,14 +54,15 @@ enum class HubTab {
 }
 
 /**
- * Hub mobile principal superposé à la scène 3D/2D vivante :
- * barre de monnaies, espace central transparent + tiroir inférieur à 3 onglets
- * (100 Niveaux, Hangar/Boutique, Défis/Succès).
+ * Hub adaptatif superposé à la scène 3D/2D vivante :
+ * - Smartphone Portrait : barre supérieure + arène centrale + tiroir inférieur.
+ * - Tablette Paysage : écran scindé (scène 3D/2D à gauche + panneau latéral vitré à droite).
  */
 @Composable
 fun HubScreen(
     profile: PlayerProfile,
     profileRev: Int,
+    isLandscapeTablet: Boolean,
     activeTab: HubTab,
     viewChapterIdx: Int,
     onTabChange: (HubTab) -> Unit,
@@ -77,7 +80,6 @@ fun HubScreen(
     onThemeAction: (ThemeDef) -> Unit,
     onClaimAchievement: (AchievementDef) -> Unit
 ) {
-    // profileRev force la recomposition après achats/sélections sur PlayerProfile mutable
     @Suppress("UNUSED_VARIABLE")
     val rev = profileRev
 
@@ -88,175 +90,344 @@ fun HubScreen(
     val hasClaimableAch = profile.unlockedAch.any { !profile.claimedAch.contains(it) }
     val selectedSpec = OrbitCatalog.getLevelSpec(profile.selectedLevel)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding(),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // ===== BARRE SUPÉRIEURE DU HUB =====
-        Column(
+    if (isLandscapeTablet) {
+        // ===== MISE EN PAGE TABLETTE PAYSAGE (2 VOLETS) =====
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Volet gauche : marque, monnaies et vitrine 3D/2D totalement dégagée
+            Column(
+                modifier = Modifier
+                    .weight(1.05f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = OrbitColors.TextPrimary)) { append("ORBIT") }
-                        withStyle(SpanStyle(color = OrbitColors.Cyan)) {
-                            append(if (profile.renderMode == RenderMode.MODE_3D) " 3D" else " 2D")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BrandTitle(profile.renderMode, fontSizeSp = 24)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OrbitPillChip("★ $totalStars/300", OrbitColors.Gold, hc)
+                        OrbitPillChip("💎 ${profile.gems}", OrbitColors.Cyan, hc)
+                        if (profile.winStreak >= 2) {
+                            OrbitPillChip("🔥 ${profile.winStreak}", Color(0xFFFF8A3D), hc)
                         }
-                    },
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.5.sp
-                )
+                    }
+                }
 
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Text(
+                        text = "NIVEAU ${selectedSpec.num} • ${selectedSpec.goalText}",
+                        color = OrbitColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(OrbitUiStyle.glassBg(hc))
+                            .border(1.dp, OrbitColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            // Volet droit : panneau vitré pleine hauteur (actions, 100 Niveaux / Hangar / Défis, nav)
+            Column(
+                modifier = Modifier
+                    .weight(0.95f)
+                    .widthIn(min = 340.dp, max = 520.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(OrbitUiStyle.sheetBrush(hc))
+                    .border(1.dp, OrbitUiStyle.border(hc), RoundedCornerShape(24.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Actions rapides en haut du panneau
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (canClaimGift) {
-                        OrbitGlassIconButton(
-                            label = "🎁",
-                            highContrast = hc,
-                            highlightedBorder = OrbitColors.Gold,
-                            onClick = onClaimDailyGift
+                    QuickActionButtonsRow(
+                        profile = profile,
+                        canClaimGift = canClaimGift,
+                        hc = hc,
+                        onClaimDailyGift = onClaimDailyGift,
+                        onToggleRenderMode = onToggleRenderMode,
+                        onOpenSettings = onOpenSettings,
+                        onToggleMute = onToggleMute
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Contenu principal de l'onglet actif (extensible pleine hauteur)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (activeTab) {
+                        HubTab.PLAY -> Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            PlayCampaignTab(
+                                profile = profile,
+                                viewChapterIdx = viewChapterIdx,
+                                todayKey = todayKey,
+                                onShiftChapter = onShiftChapter,
+                                onSelectLevel = onSelectLevel,
+                                onPlaySelected = onPlaySelected,
+                                onPlayDaily = onPlayDaily,
+                                onPlayEndless = onPlayEndless
+                            )
+                        }
+                        HubTab.HANGAR -> HangarShopTab(
+                            profile = profile,
+                            expandedHeight = true,
+                            onBuyUpgrade = onBuyUpgrade,
+                            onSkinAction = onSkinAction,
+                            onThemeAction = onThemeAction
+                        )
+                        HubTab.QUESTS -> QuestsAchievementsTab(
+                            profile = profile,
+                            expandedHeight = true,
+                            onClaimAchievement = onClaimAchievement
                         )
                     }
-                    OrbitGlassIconButton(
-                        label = profile.renderMode.labelFr,
-                        highContrast = hc,
-                        accent = OrbitColors.Cyan,
-                        highlightedBorder = OrbitColors.Cyan.copy(alpha = 0.5f),
-                        onClick = onToggleRenderMode
-                    )
-                    OrbitGlassIconButton(
-                        label = "⚙️",
-                        highContrast = hc,
-                        onClick = onOpenSettings
-                    )
-                    OrbitGlassIconButton(
-                        label = if (profile.muted) "🔇" else "🔊",
-                        highContrast = hc,
-                        onClick = onToggleMute
-                    )
                 }
-            }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OrbitPillChip("★ $totalStars/300", OrbitColors.Gold, hc)
-                OrbitPillChip("💎 ${profile.gems}", OrbitColors.Cyan, hc)
-                if (profile.winStreak >= 2) {
-                    OrbitPillChip("🔥 ${profile.winStreak}", Color(0xFFFF8A3D), hc)
-                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                HubBottomNavBar(
+                    activeTab = activeTab,
+                    hasClaimableAch = hasClaimableAch,
+                    hc = hc,
+                    onTabChange = onTabChange
+                )
             }
         }
-
-        // ===== ESPACE CENTRAL TRANSPARENT LAISSANT VIVRE LA SCÈNE 3D =====
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Text(
-                text = "NIVEAU ${selectedSpec.num} • ${selectedSpec.goalText}",
-                color = OrbitColors.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier
-                    .padding(bottom = 10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(OrbitUiStyle.glassBg(hc))
-                    .border(1.dp, OrbitColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            )
-        }
-
-        // ===== TIROIR INFÉRIEUR EN VERRE (3 ONGLETS) =====
+    } else {
+        // ===== MISE EN PAGE SMARTPHONE PORTRAIT =====
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(OrbitUiStyle.sheetBrush(hc))
-                .border(
-                    width = 1.dp,
-                    color = OrbitUiStyle.border(hc),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .fillMaxSize()
+                .safeDrawingPadding(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            when (activeTab) {
-                HubTab.PLAY -> PlayCampaignTab(
-                    profile = profile,
-                    viewChapterIdx = viewChapterIdx,
-                    todayKey = todayKey,
-                    onShiftChapter = onShiftChapter,
-                    onSelectLevel = onSelectLevel,
-                    onPlaySelected = onPlaySelected,
-                    onPlayDaily = onPlayDaily,
-                    onPlayEndless = onPlayEndless
-                )
-                HubTab.HANGAR -> HangarShopTab(
-                    profile = profile,
-                    onBuyUpgrade = onBuyUpgrade,
-                    onSkinAction = onSkinAction,
-                    onThemeAction = onThemeAction
-                )
-                HubTab.QUESTS -> QuestsAchievementsTab(
-                    profile = profile,
-                    onClaimAchievement = onClaimAchievement
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BrandTitle(profile.renderMode, fontSizeSp = 20)
+                    QuickActionButtonsRow(
+                        profile = profile,
+                        canClaimGift = canClaimGift,
+                        hc = hc,
+                        onClaimDailyGift = onClaimDailyGift,
+                        onToggleRenderMode = onToggleRenderMode,
+                        onOpenSettings = onOpenSettings,
+                        onToggleMute = onToggleMute
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OrbitPillChip("★ $totalStars/300", OrbitColors.Gold, hc)
+                    OrbitPillChip("💎 ${profile.gems}", OrbitColors.Cyan, hc)
+                    if (profile.winStreak >= 2) {
+                        OrbitPillChip("🔥 ${profile.winStreak}", Color(0xFFFF8A3D), hc)
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Text(
+                    text = "NIVEAU ${selectedSpec.num} • ${selectedSpec.goalText}",
+                    color = OrbitColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(OrbitUiStyle.glassBg(hc))
+                        .border(1.dp, OrbitColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Barre de navigation inférieure
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, OrbitUiStyle.border(hc), RoundedCornerShape(16.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(OrbitUiStyle.sheetBrush(hc))
+                    .border(
+                        width = 1.dp,
+                        color = OrbitUiStyle.border(hc),
+                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                BottomNavItem(
-                    icon = "🪐",
-                    label = "100 Niveaux",
-                    selected = activeTab == HubTab.PLAY,
-                    showDot = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabChange(HubTab.PLAY) }
-                )
-                BottomNavItem(
-                    icon = "🚀",
-                    label = "Hangar",
-                    selected = activeTab == HubTab.HANGAR,
-                    showDot = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabChange(HubTab.HANGAR) }
-                )
-                BottomNavItem(
-                    icon = "🏆",
-                    label = "Défis",
-                    selected = activeTab == HubTab.QUESTS,
-                    showDot = hasClaimableAch,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onTabChange(HubTab.QUESTS) }
+                when (activeTab) {
+                    HubTab.PLAY -> PlayCampaignTab(
+                        profile = profile,
+                        viewChapterIdx = viewChapterIdx,
+                        todayKey = todayKey,
+                        onShiftChapter = onShiftChapter,
+                        onSelectLevel = onSelectLevel,
+                        onPlaySelected = onPlaySelected,
+                        onPlayDaily = onPlayDaily,
+                        onPlayEndless = onPlayEndless
+                    )
+                    HubTab.HANGAR -> HangarShopTab(
+                        profile = profile,
+                        expandedHeight = false,
+                        onBuyUpgrade = onBuyUpgrade,
+                        onSkinAction = onSkinAction,
+                        onThemeAction = onThemeAction
+                    )
+                    HubTab.QUESTS -> QuestsAchievementsTab(
+                        profile = profile,
+                        expandedHeight = false,
+                        onClaimAchievement = onClaimAchievement
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                HubBottomNavBar(
+                    activeTab = activeTab,
+                    hasClaimableAch = hasClaimableAch,
+                    hc = hc,
+                    onTabChange = onTabChange
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BrandTitle(renderMode: RenderMode, fontSizeSp: Int) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = OrbitColors.TextPrimary)) { append("ORBIT") }
+            withStyle(SpanStyle(color = OrbitColors.Cyan)) {
+                append(if (renderMode == RenderMode.MODE_3D) " 3D" else " 2D")
+            }
+        },
+        fontSize = fontSizeSp.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = 1.5.sp
+    )
+}
+
+@Composable
+private fun QuickActionButtonsRow(
+    profile: PlayerProfile,
+    canClaimGift: Boolean,
+    hc: Boolean,
+    onClaimDailyGift: () -> Unit,
+    onToggleRenderMode: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleMute: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (canClaimGift) {
+            OrbitGlassIconButton(
+                label = "🎁",
+                highContrast = hc,
+                highlightedBorder = OrbitColors.Gold,
+                onClick = onClaimDailyGift
+            )
+        }
+        OrbitGlassIconButton(
+            label = profile.renderMode.labelFr,
+            highContrast = hc,
+            accent = OrbitColors.Cyan,
+            highlightedBorder = OrbitColors.Cyan.copy(alpha = 0.5f),
+            onClick = onToggleRenderMode
+        )
+        OrbitGlassIconButton(
+            label = "⚙️",
+            highContrast = hc,
+            onClick = onOpenSettings
+        )
+        OrbitGlassIconButton(
+            label = if (profile.muted) "🔇" else "🔊",
+            highContrast = hc,
+            onClick = onToggleMute
+        )
+    }
+}
+
+@Composable
+private fun HubBottomNavBar(
+    activeTab: HubTab,
+    hasClaimableAch: Boolean,
+    hc: Boolean,
+    onTabChange: (HubTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, OrbitUiStyle.border(hc), RoundedCornerShape(16.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        BottomNavItem(
+            icon = "🪐",
+            label = "100 Niveaux",
+            selected = activeTab == HubTab.PLAY,
+            showDot = false,
+            modifier = Modifier.weight(1f),
+            onClick = { onTabChange(HubTab.PLAY) }
+        )
+        BottomNavItem(
+            icon = "🚀",
+            label = "Hangar",
+            selected = activeTab == HubTab.HANGAR,
+            showDot = false,
+            modifier = Modifier.weight(1f),
+            onClick = { onTabChange(HubTab.HANGAR) }
+        )
+        BottomNavItem(
+            icon = "🏆",
+            label = "Défis",
+            selected = activeTab == HubTab.QUESTS,
+            showDot = hasClaimableAch,
+            modifier = Modifier.weight(1f),
+            onClick = { onTabChange(HubTab.QUESTS) }
+        )
     }
 }
 
@@ -276,7 +447,6 @@ private fun PlayCampaignTab(
     val selSpec = OrbitCatalog.getLevelSpec(profile.selectedLevel)
     val dailyBest = if (profile.dailyBestDate == todayKey) profile.dailyBestScore else 0
 
-    // En-tête Chapitre
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -327,7 +497,7 @@ private fun PlayCampaignTab(
                 color = OrbitUiStyle.mutedText(hc),
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -337,7 +507,6 @@ private fun PlayCampaignTab(
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    // Grille 5 x 2 des 10 niveaux du chapitre
     val startNum = viewChapterIdx * 10 + 1
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (row in 0..1) {
@@ -372,7 +541,6 @@ private fun PlayCampaignTab(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    // Rangée CTA : JOUER + Défi du Jour + Infini
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -510,18 +678,21 @@ private fun SecondaryModeButton(icon: String, label: String, hc: Boolean, onClic
 @Composable
 private fun HangarShopTab(
     profile: PlayerProfile,
+    expandedHeight: Boolean,
     onBuyUpgrade: (UpgradeDef) -> Unit,
     onSkinAction: (SkinDef) -> Unit,
     onThemeAction: (ThemeDef) -> Unit
 ) {
     val hc = profile.highContrast
     val scroll = rememberScrollState()
+    val mod = if (expandedHeight) {
+        Modifier.fillMaxSize().verticalScroll(scroll)
+    } else {
+        Modifier.fillMaxWidth().heightIn(max = 278.dp).verticalScroll(scroll)
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 278.dp)
-            .verticalScroll(scroll),
+        modifier = mod,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SectionHeader("Améliorations permanentes 💎")
@@ -594,16 +765,19 @@ private fun HangarShopTab(
 @Composable
 private fun QuestsAchievementsTab(
     profile: PlayerProfile,
+    expandedHeight: Boolean,
     onClaimAchievement: (AchievementDef) -> Unit
 ) {
     val hc = profile.highContrast
     val scroll = rememberScrollState()
+    val mod = if (expandedHeight) {
+        Modifier.fillMaxSize().verticalScroll(scroll)
+    } else {
+        Modifier.fillMaxWidth().heightIn(max = 278.dp).verticalScroll(scroll)
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 278.dp)
-            .verticalScroll(scroll),
+        modifier = mod,
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Row(

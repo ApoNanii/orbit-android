@@ -210,6 +210,7 @@ class Renderer3D {
             px = px,
             pz = pz,
             player = p,
+            state = snap.state,
             bossActive = world.boss.active,
             shakeTime = snap.shakeTime,
             shakeMag = snap.shakeMag,

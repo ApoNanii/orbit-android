@@ -1,5 +1,6 @@
 package com.aponanii.orbit
 
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,6 +34,7 @@ import com.aponanii.orbit.engine.RenderMode
 import com.aponanii.orbit.engine.SwipeSensitivity
 import com.aponanii.orbit.engine.ToastNotification
 import com.aponanii.orbit.platform.AndroidProfileStore
+import com.aponanii.orbit.platform.DeviceDisplayProfile
 import com.aponanii.orbit.platform.HapticManager
 import com.aponanii.orbit.platform.TouchInputController
 import com.aponanii.orbit.render.FloatingTextView
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DeviceDisplayProfile.applyOptimalOrientation(this)
         configureImmersiveWindow()
 
         profileStore = AndroidProfileStore(this)
@@ -154,6 +158,12 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        DeviceDisplayProfile.applyOptimalOrientation(this)
+        applyImmersiveSystemBars()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -194,6 +204,8 @@ private fun OrbitRootScreen(
 ) {
     val profile = engine.profile
     val hud by engine.hudState.collectAsState()
+    val config = LocalConfiguration.current
+    val isLandscapeTablet = config.screenWidthDp > config.screenHeightDp && config.screenWidthDp >= 600
 
     var profileRev by remember { mutableIntStateOf(0) }
     var activeTab by remember { mutableStateOf(HubTab.PLAY) }
@@ -279,6 +291,7 @@ private fun OrbitRootScreen(
             HubScreen(
                 profile = profile,
                 profileRev = profileRev,
+                isLandscapeTablet = isLandscapeTablet,
                 activeTab = activeTab,
                 viewChapterIdx = viewChapterIdx,
                 onTabChange = {
@@ -367,6 +380,7 @@ private fun OrbitRootScreen(
                 hud = hud,
                 muted = profile.muted,
                 highContrast = profile.highContrast,
+                isLandscapeTablet = isLandscapeTablet,
                 controlMode = profile.controlMode,
                 onToggleMute = ::toggleMute,
                 onPause = { engine.commands.enqueue(CommandQueue.CMD_PAUSE) },

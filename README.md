@@ -5,7 +5,7 @@ Version Android native et **100 % gratuite / open-source / hors-ligne** du jeu d
 ---
 
 ## Fonctionnalités
-- **Moteur mobile-first 60/120 FPS** : simulation à pas fixe `60 Hz` avec interpolation, pools mémoire pré-alloués zéro-GC, pause automatique sur appel/verrouillage/arrière-plan, plein écran immersif (*edge-to-edge* + gestion des encoches) en portrait verrouillé.
+- **Moteur mobile-first 60/120 FPS** : simulation à pas fixe `60 Hz` avec interpolation, pools mémoire pré-alloués zéro-GC, pause automatique sur appel/verrouillage/arrière-plan, plein écran immersif (*edge-to-edge* + gestion des encoches), **portrait sur smartphones et paysage adaptatif (Hub 2 volets + cadrage 3D/2D dédié) sur toutes les tablettes (`sw600dp+`)**.
 - **Rendu dual OpenGL ES 3.0 (3D & 2D)** : bascule instantanée `3D ↔ 2D`, caméra 3D dynamique, 5 vaisseaux 3D, cœur vivant évolutif, biomes (étoiles 3D, nébuleuses additives, poussière), rubans laser, particules, ondes de choc, textes flottants projetés et 3 presets de qualité (*Basse / Moyenne / Haute*).
 - **Campagne 100 niveaux (10 chapitres)** : 4 types d'objectifs (Étoiles, Survie, Frôlements, Mini-Boss & Boss à 2 phases), 5 types d'obstacles + rayons balayés avec algorithme d'équité 3 orbites, 4 pouvoirs (*Bouclier*, *Aimant*, *Chrono*, *EMP*), Surcharge de phase (`⚡`), 4 événements dynamiques, **Mode Infini** et **Défi du Jour** (graine déterministe quotidienne).
 - **Hangar, Succès & Progression hors-ligne** : 5 améliorations permanentes, 5 vaisseaux, 5 ambiances, 10 succès réclamables, cadeau quotidien `+50 💎`, sauvegarde locale native `SharedPreferences`.

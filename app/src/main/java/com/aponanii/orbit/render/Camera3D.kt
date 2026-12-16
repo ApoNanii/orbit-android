@@ -1,6 +1,7 @@
 package com.aponanii.orbit.render
 
 import android.opengl.Matrix
+import com.aponanii.orbit.engine.GameState
 import com.aponanii.orbit.engine.OrbitMath
 import com.aponanii.orbit.engine.WorldState
 import kotlin.math.atan
@@ -12,8 +13,9 @@ import kotlin.math.tan
 import kotlin.random.Random
 
 /**
- * Caméra 3D perspective dynamique (zoom Surcharge/Boss, tilt au changement d'orbite,
- * suivi subtil du vaisseau, tremblement d'écran et projection 3D -> 2D pour textes flottants).
+ * Caméra 3D perspective dynamique adaptée à tous les ratios :
+ * - Smartphones portrait (18:9 à 21:9)
+ * - Tablettes paysage (4:3, 3:2, 16:10, 16:9) avec recentrage fluide de l'arène dans le Hub split-screen.
  */
 class Camera3D {
 
@@ -27,12 +29,17 @@ class Camera3D {
         private set
     var camZ: Float = 16f
         private set
+    var baseCamDist: Float = 26f
+        private set
+    var isLandscape: Boolean = false
+        private set
 
     private var viewportW = 1
     private var viewportH = 1
-    private var baseCamDist = 26f
+    private var aspectRatio = 1f
     private var curZoom = 1.0f
     private var curTiltX = 0f
+    private var curMenuShiftX = 0f
     private val fovDeg = 46f
 
     private val tmpVec = FloatArray(4)
@@ -41,32 +48,44 @@ class Camera3D {
     fun resize(width: Int, height: Int) {
         viewportW = max(1, width)
         viewportH = max(1, height)
-        val aspect = viewportW.toFloat() / viewportH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, fovDeg, aspect, 0.5f, 220f)
+        aspectRatio = viewportW.toFloat() / viewportH.toFloat()
+        isLandscape = aspectRatio > 1.05f
+        Matrix.perspectiveM(projMatrix, 0, fovDeg, aspectRatio, 0.5f, 240f)
 
         val halfV = (fovDeg * OrbitMath.PI_F / 180f) * 0.5f
-        val halfH = atan(tan(halfV) * aspect)
-        val radiusNeeded = 11.4f
+        val halfH = atan(tan(halfV) * aspectRatio)
+        // En paysage tablette, donne une marge verticale confortable pour l'orbite externe + HUD
+        val radiusNeeded = if (isLandscape) 12.1f else 11.4f
         val dV = radiusNeeded / sin(halfV)
         val dH = radiusNeeded / sin(halfH)
-        baseCamDist = max(dV, dH) * 1.04f
+        baseCamDist = max(dV, dH) * (if (isLandscape) 1.06f else 1.04f)
     }
 
     fun update(
         px: Float,
         pz: Float,
         player: WorldState.PlayerState,
+        state: GameState,
         bossActive: Boolean,
         shakeTime: Float,
         shakeMag: Float,
         reducedMotion: Boolean
     ) {
         val targetZoom = when {
+            state == GameState.MENU && isLandscape -> 1.06f
             player.overdrive > 0f -> 0.94f
             bossActive -> 1.03f
             else -> 1.0f
         }
         curZoom += (targetZoom - curZoom) * 0.1f
+
+        // En mode Menu sur tablette paysage, décale la cible vers la droite pour centrer la scène 3D dans la zone gauche
+        val targetMenuShiftX = if (state == GameState.MENU && isLandscape) {
+            (aspectRatio * 3.4f).coerceIn(3.2f, 6.2f)
+        } else {
+            0f
+        }
+        curMenuShiftX += (targetMenuShiftX - curMenuShiftX) * 0.12f
 
         val targetTilt = if (!reducedMotion && player.transT < 1f) {
             (if (player.toR > player.fromR) 0.03f else -0.03f) * sin(player.transT * OrbitMath.PI_F)
@@ -75,7 +94,7 @@ class Camera3D {
 
         val dist = baseCamDist * curZoom
         val elev = 0.94f + curTiltX
-        var cx = if (reducedMotion) 0f else px * 0.08f
+        var cx = curMenuShiftX + if (reducedMotion) 0f else px * 0.08f
         var cy = dist * sin(elev)
         var cz = dist * cos(elev) + if (reducedMotion) 0f else pz * 0.06f
 
@@ -90,14 +109,10 @@ class Camera3D {
         camY = cy
         camZ = cz
 
-        Matrix.setLookAtM(viewMatrix, 0, cx, cy, cz, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.setLookAtM(viewMatrix, 0, cx, cy, cz, curMenuShiftX, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(viewProjMatrix, 0, projMatrix, 0, viewMatrix, 0)
     }
 
-    /**
-     * Projette une position monde 3D vers des coordonnées écran [0..viewportW, 0..viewportH].
-     * Retourne false si le point est derrière la caméra.
-     */
     fun projectToScreen(wx: Float, wy: Float, wz: Float, outXY: FloatArray): Boolean {
         tmpVec[0] = wx
         tmpVec[1] = wy

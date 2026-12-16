@@ -66,11 +66,16 @@ class Renderer2D {
         aPosLoc = GLES30.glGetAttribLocation(programId, "aPos")
     }
 
+    private var isLandscape = false
+    private var curMenuShiftX = 0f
+
     fun resize(width: Int, height: Int) {
         surfaceWidth = width.coerceAtLeast(1)
         surfaceHeight = height.coerceAtLeast(1)
+        isLandscape = surfaceWidth > surfaceHeight
         val minDim = min(surfaceWidth.toFloat(), surfaceHeight.toFloat())
-        val scale = minDim / OrbitConfig.LOGIC_SIZE
+        val logicFit = if (isLandscape) OrbitConfig.LOGIC_SIZE * 1.08f else OrbitConfig.LOGIC_SIZE
+        val scale = minDim / logicFit
         halfWorldW = (surfaceWidth * 0.5f) / scale
         halfWorldH = (surfaceHeight * 0.5f) / scale
     }
@@ -90,6 +95,9 @@ class Renderer2D {
         GLES30.glClearColor(red(bgArgb), green(bgArgb), blue(bgArgb), 1.0f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
+        val targetShiftX = if (snap.state == GameState.MENU && isLandscape) halfWorldW * 0.42f else 0f
+        curMenuShiftX += (targetShiftX - curMenuShiftX) * 0.14f
+
         var shakeX = 0f
         var shakeY = 0f
         if (snap.shakeTime > 0f && !snap.reducedMotion) {
@@ -98,9 +106,10 @@ class Renderer2D {
             shakeY = (Random.nextFloat() * 2f - 1f) * k
         }
 
+        val camShiftX = shakeX - curMenuShiftX
         Matrix.orthoM(
             projMatrix, 0,
-            -halfWorldW - shakeX, halfWorldW - shakeX,
+            -halfWorldW - camShiftX, halfWorldW - camShiftX,
             halfWorldH - shakeY, -halfWorldH - shakeY,
             -1f, 1f
         )
@@ -371,7 +380,7 @@ class Renderer2D {
             val f = world.floats[i]
             if (!f.active) continue
             val ratio = (f.life / f.maxLife).coerceIn(0f, 1f)
-            val sx = ((f.x + shakeX + halfWorldW) / (2f * halfWorldW)) * surfaceWidth
+            val sx = ((f.x + camShiftX + halfWorldW) / (2f * halfWorldW)) * surfaceWidth
             val sy = ((f.y + shakeY + halfWorldH) / (2f * halfWorldH)) * surfaceHeight
             floatsOut.push(sx, sy, f.text, f.colorArgb, f.scale, min(1f, ratio * 1.45f))
         }

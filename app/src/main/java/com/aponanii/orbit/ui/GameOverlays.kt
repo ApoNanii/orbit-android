@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -41,6 +44,7 @@ fun InGameHudOverlay(
     hud: EngineHudSnapshot,
     muted: Boolean,
     highContrast: Boolean,
+    isLandscapeTablet: Boolean,
     controlMode: ControlMode,
     onToggleMute: () -> Unit,
     onPause: () -> Unit,
@@ -51,7 +55,7 @@ fun InGameHudOverlay(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = if (isLandscapeTablet) 18.dp else 12.dp, vertical = 10.dp)
     ) {
         // Zone haute : Niveau/Boss, Gimmick, Score, Progression, Pouvoirs + Mute/Pause
         Row(
@@ -83,7 +87,8 @@ fun InGameHudOverlay(
 
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth(0.76f)
+                        .widthIn(min = 190.dp, max = if (isLandscapeTablet) 280.dp else 260.dp)
+                        .fillMaxWidth(if (isLandscapeTablet) 0.36f else 0.76f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(OrbitUiStyle.glassBg(highContrast))
                         .border(1.dp, OrbitUiStyle.border(highContrast), RoundedCornerShape(14.dp))
@@ -185,28 +190,59 @@ fun InGameHudOverlay(
             }
         }
 
-        // Zone basse : Tutoriel interactif (si actif) + Bouton multi-touch ⚡ SURCHARGE
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        // Zone basse adaptative :
+        // - Tablette Paysage : Tutoriel en bas à gauche, ⚡ SURCHARGE en bas à droite (arène centrale 100 % dégagée)
+        // - Smartphone Portrait : empilés et centrés en bas
+        if (isLandscapeTablet) {
             if (hud.tutorialStep in 1..3) {
-                TutorialBar(
-                    step = hud.tutorialStep,
-                    controlMode = controlMode,
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .widthIn(max = 370.dp)
+                        .padding(bottom = 6.dp)
+                ) {
+                    TutorialBar(
+                        step = hud.tutorialStep,
+                        controlMode = controlMode,
+                        highContrast = highContrast,
+                        onSkip = onSkipTutorial
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 6.dp)
+            ) {
+                OverdriveDock(
+                    hud = hud,
                     highContrast = highContrast,
-                    onSkip = onSkipTutorial
+                    onTrigger = onTriggerOverdrive
                 )
             }
-            OverdriveDock(
-                hud = hud,
-                highContrast = highContrast,
-                onTrigger = onTriggerOverdrive
-            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (hud.tutorialStep in 1..3) {
+                    TutorialBar(
+                        step = hud.tutorialStep,
+                        controlMode = controlMode,
+                        highContrast = highContrast,
+                        onSkip = onSkipTutorial
+                    )
+                }
+                OverdriveDock(
+                    hud = hud,
+                    highContrast = highContrast,
+                    onTrigger = onTriggerOverdrive
+                )
+            }
         }
     }
 }
@@ -230,6 +266,7 @@ private fun TutorialBar(
 
     Row(
         modifier = Modifier
+            .widthIn(max = 380.dp)
             .fillMaxWidth(0.94f)
             .clip(RoundedCornerShape(16.dp))
             .background(OrbitUiStyle.glassBg(highContrast))
@@ -344,16 +381,19 @@ fun PauseModalOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xBA040816)),
+            .background(Color(0xBA040816))
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .padding(24.dp)
-                .fillMaxWidth(0.9f)
+                .padding(20.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(24.dp))
                 .background(OrbitUiStyle.sheetBrush(highContrast))
                 .border(1.2.dp, OrbitColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -398,12 +438,14 @@ fun EndScreenModalOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC4040816)),
+            .background(Color(0xC4040816))
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .padding(24.dp)
+                .padding(20.dp)
+                .widthIn(max = 460.dp)
                 .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(24.dp))
                 .background(OrbitUiStyle.sheetBrush(highContrast))
@@ -412,6 +454,7 @@ fun EndScreenModalOverlay(
                     if (summary.victory) OrbitColors.Gold else OrbitColors.Pink,
                     RoundedCornerShape(24.dp)
                 )
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -510,6 +553,7 @@ fun ToastBannerOverlay(toast: ToastNotification, highContrast: Boolean) {
     ) {
         Row(
             modifier = Modifier
+                .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(OrbitUiStyle.glassBg(highContrast))
                 .border(1.5.dp, OrbitColors.Gold, RoundedCornerShape(16.dp))

@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Slider
@@ -55,17 +59,20 @@ fun SettingsModalOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC4040816)),
+            .background(Color(0xC4040816))
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .padding(20.dp)
+                .padding(18.dp)
+                .widthIn(max = 480.dp)
                 .fillMaxWidth(0.94f)
                 .clip(RoundedCornerShape(24.dp))
                 .background(OrbitUiStyle.sheetBrush(hc))
                 .border(1.2.dp, OrbitColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
-                .padding(horizontal = 22.dp, vertical = 20.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("PARAMÈTRES", color = OrbitColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
