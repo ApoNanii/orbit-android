@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ORBIT</string>
+    <string name="phase1_subtitle">Moteur Android Natif • OpenGL ES 3.0</string>
+    <string name="phase1_status">Squelette natif prêt • Phase 1 validée</string>
+</resources>

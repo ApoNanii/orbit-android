@@ -1,0 +1,107 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Compiler APK (Debug & Release)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+
+      - name: Configurer OpenJDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurer Gradle et le cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Rendre gradlew exécutable
+        run: chmod +x gradlew
+
+      - name: Lancer les tests unitaires
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Préparer la signature Release (gratuite via keytool)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ORBIT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ORBIT_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/orbit-release.jks"
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PASS}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASS}" ]; then
+            echo "${KEYSTORE_B64}" | base64 --decode > "${KEYSTORE_FILE}"
+            echo "ORBIT_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEY_ALIAS=${KEY_ALIAS}" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEY_PASSWORD=${KEY_PASS}" >> "${GITHUB_ENV}"
+            echo "Utilisation de la clé Release enregistrée dans les Secrets GitHub."
+          else
+            # Fallback 100 % gratuit : génération d'une clé auto-signée pour produire un APK Release installable
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE_FILE}" \
+              -storepass "orbit-ci-keystore" \
+              -keypass "orbit-ci-keystore" \
+              -alias "orbit" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=ORBIT Android, OU=Arcade, O=ApoNanii, L=Paris, C=FR"
+            echo "ORBIT_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEYSTORE_PASSWORD=orbit-ci-keystore" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEY_ALIAS=orbit" >> "${GITHUB_ENV}"
+            echo "ORBIT_KEY_PASSWORD=orbit-ci-keystore" >> "${GITHUB_ENV}"
+            echo "Clé Release auto-signée générée automatiquement avec keytool."
+          fi
+
+      - name: Compiler les APK Debug et Release
+        run: ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Renommer les APK finaux
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/orbit-android-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/orbit-android-release.apk
+          ls -lh dist/
+
+      - name: Publier l'APK Debug (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-android-debug-apk
+          path: dist/orbit-android-debug.apk
+          retention-days: 30
+
+      - name: Publier l'APK Release (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-android-release-apk
+          path: dist/orbit-android-release.apk
+          retention-days: 30
+
+      - name: Créer une GitHub Release sur tag v*
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "${TAG}" \
+            dist/orbit-android-release.apk \
+            dist/orbit-android-debug.apk \
+            --title "ORBIT Android ${TAG}" \
+            --notes "Compilation automatique 100 % gratuite d'ORBIT Android (${TAG}). Téléchargez \`orbit-android-release.apk\` pour l'installer sur votre téléphone Android." \
+            --latest

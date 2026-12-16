@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="space_bg">#060C1F</color>
+    <color name="orbit_cyan">#00E5FF</color>
+    <color name="orbit_pink">#FF2A85</color>
+    <color name="orbit_gold">#FFE600</color>
+</resources>
