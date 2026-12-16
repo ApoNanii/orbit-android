@@ -41,15 +41,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.aponanii.orbit.audio.SynthAudioEngine
 import com.aponanii.orbit.engine.CommandQueue
 import com.aponanii.orbit.engine.ControlMode
 import com.aponanii.orbit.engine.CoreEngine
 import com.aponanii.orbit.engine.EngineHudSnapshot
 import com.aponanii.orbit.engine.GameState
 import com.aponanii.orbit.engine.PlayMode
+import com.aponanii.orbit.engine.QualityPreset
+import com.aponanii.orbit.engine.RenderMode
 import com.aponanii.orbit.engine.RunEndSummary
 import com.aponanii.orbit.platform.HapticManager
 import com.aponanii.orbit.platform.TouchInputController
+import com.aponanii.orbit.render.FloatingTextView
 import com.aponanii.orbit.render.OrbitGLSurfaceView
 import com.aponanii.orbit.ui.theme.OrbitColors
 import com.aponanii.orbit.ui.theme.OrbitTheme
@@ -57,16 +61,24 @@ import com.aponanii.orbit.ui.theme.OrbitTheme
 class MainActivity : ComponentActivity() {
 
     private lateinit var haptics: HapticManager
+    private lateinit var audioEngine: SynthAudioEngine
     private lateinit var engine: CoreEngine
     private lateinit var touchController: TouchInputController
     private var glView: OrbitGLSurfaceView? = null
+    private var floatView: FloatingTextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureImmersiveWindow()
 
         haptics = HapticManager(this)
-        engine = CoreEngine(haptics = haptics)
+        audioEngine = SynthAudioEngine()
+        audioEngine.startEngine()
+
+        engine = CoreEngine(
+            audio = audioEngine,
+            haptics = haptics
+        )
         touchController = TouchInputController(
             density = resources.displayMetrics.density,
             commandQueue = engine.commands
@@ -77,13 +89,20 @@ class MainActivity : ComponentActivity() {
             engine = engine,
             touchController = touchController
         )
+        val floatingTextOverlay = FloatingTextView(
+            context = this,
+            buffer = surfaceView.orbitRenderer.floatingTexts
+        )
         glView = surfaceView
+        floatView = floatingTextOverlay
 
         setContent {
             OrbitTheme {
-                Phase3GameplayHost(
+                Phase4GameHost(
                     glSurfaceView = surfaceView,
+                    floatingTextView = floatingTextOverlay,
                     engine = engine,
+                    audioEngine = audioEngine,
                     touchController = touchController,
                     haptics = haptics
                 )
@@ -96,13 +115,22 @@ class MainActivity : ComponentActivity() {
         applyImmersiveSystemBars()
         engine.resetClock()
         glView?.onResume()
+        floatView?.startOverlayLoop()
+        audioEngine.resumeEngine()
     }
 
     override fun onPause() {
         engine.onAppBackgrounded()
         touchController.resetPointers()
+        floatView?.stopOverlayLoop()
         glView?.onPause()
+        audioEngine.pauseEngine()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        audioEngine.release()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -135,21 +163,30 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Phase3GameplayHost(
+private fun Phase4GameHost(
     glSurfaceView: OrbitGLSurfaceView,
+    floatingTextView: FloatingTextView,
     engine: CoreEngine,
+    audioEngine: SynthAudioEngine,
     touchController: TouchInputController,
     haptics: HapticManager
 ) {
     val hud by engine.hudState.collectAsState()
     var controlMode by remember { mutableStateOf(touchController.controlMode) }
     var hapticsEnabled by remember { mutableStateOf(haptics.enabled) }
+    var renderMode by remember { mutableStateOf(engine.profile.renderMode) }
+    var quality by remember { mutableStateOf(engine.profile.quality) }
+    var muted by remember { mutableStateOf(engine.profile.muted) }
 
     touchController.acceptGameplayInput = hud.state == GameState.PLAYING
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             factory = { glSurfaceView },
+            modifier = Modifier.fillMaxSize()
+        )
+        AndroidView(
+            factory = { floatingTextView },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -161,7 +198,6 @@ private fun Phase3GameplayHost(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Zone haute : Niveau, Gimmick, Score, Progression, Pouvoirs actifs + Pause
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -182,7 +218,6 @@ private fun Phase3GameplayHost(
                         }
                     }
 
-                    // Score + barre de progression
                     Column(
                         modifier = Modifier
                             .fillMaxWidth(0.76f)
@@ -227,7 +262,6 @@ private fun Phase3GameplayHost(
                         }
                     }
 
-                    // Pouvoirs actifs
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (hud.shieldSec > 0) HudChip("🛡 ${hud.shieldSec}s", OrbitColors.Mint)
                         if (hud.magnetSec > 0) HudChip("🧲 ${hud.magnetSec}s", OrbitColors.Violet)
@@ -235,29 +269,29 @@ private fun Phase3GameplayHost(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OrbitColors.GlassSurface)
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
-                        .clickable {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassIconButton(
+                        text = if (muted) "🔇" else "🔊",
+                        onClick = {
+                            muted = !muted
+                            engine.profile.muted = muted
+                            audioEngine.setMuted(muted)
+                            if (!muted && hud.state == GameState.PLAYING) audioEngine.startMusic()
+                        }
+                    )
+                    GlassIconButton(
+                        text = if (hud.state == GameState.PAUSED) "▶" else "⏸",
+                        onClick = {
                             engine.commands.enqueue(
                                 if (hud.state == GameState.PAUSED) CommandQueue.CMD_RESUME
                                 else CommandQueue.CMD_PAUSE
                             )
                         }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = if (hud.state == GameState.PAUSED) "▶" else "⏸",
-                        color = OrbitColors.TextPrimary,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp
                     )
                 }
             }
 
-            // Dock inférieur multi-touch : bouton dédié ⚡ SURCHARGE + options rapides
+            // Dock inférieur multi-touch + bascule 3D/2D & Qualité
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -273,19 +307,22 @@ private fun Phase3GameplayHost(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     QuickTogglePill(
-                        label = controlMode.labelFr,
+                        label = "Rendu: ${renderMode.labelFr}",
                         onClick = {
-                            val modes = ControlMode.entries
-                            val next = modes[(modes.indexOf(controlMode) + 1) % modes.size]
-                            controlMode = next
-                            touchController.controlMode = next
+                            val next = if (renderMode == RenderMode.MODE_3D) RenderMode.MODE_2D else RenderMode.MODE_3D
+                            renderMode = next
+                            engine.profile.renderMode = next
+                            audioEngine.playSwitch(1)
                         }
                     )
                     QuickTogglePill(
-                        label = if (hapticsEnabled) "Vibr. ON" else "Vibr. OFF",
+                        label = "Qualité: ${quality.labelFr}",
                         onClick = {
-                            hapticsEnabled = !hapticsEnabled
-                            haptics.enabled = hapticsEnabled
+                            val list = QualityPreset.entries
+                            val next = list[(list.indexOf(quality) + 1) % list.size]
+                            quality = next
+                            engine.profile.quality = next
+                            audioEngine.playSwitch(1)
                         }
                     )
                     QuickTogglePill(
@@ -300,7 +337,6 @@ private fun Phase3GameplayHost(
             }
         }
 
-        // Bannière centrale (Niveau / Boss / Événement)
         if (hud.bannerText.isNotEmpty() && hud.state == GameState.PLAYING) {
             Box(
                 modifier = Modifier
@@ -325,7 +361,6 @@ private fun Phase3GameplayHost(
             }
         }
 
-        // Modale Pause
         if (hud.state == GameState.PAUSED) {
             Box(
                 modifier = Modifier
@@ -345,6 +380,25 @@ private fun Phase3GameplayHost(
                     Text("PAUSE", color = OrbitColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("En attente", color = OrbitColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuickTogglePill(
+                            label = controlMode.labelFr,
+                            onClick = {
+                                val modes = ControlMode.entries
+                                val next = modes[(modes.indexOf(controlMode) + 1) % modes.size]
+                                controlMode = next
+                                touchController.controlMode = next
+                            }
+                        )
+                        QuickTogglePill(
+                            label = if (hapticsEnabled) "Vibrations: ON" else "Vibrations: OFF",
+                            onClick = {
+                                hapticsEnabled = !hapticsEnabled
+                                haptics.enabled = hapticsEnabled
+                            }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { engine.commands.enqueue(CommandQueue.CMD_RESUME) },
@@ -367,7 +421,6 @@ private fun Phase3GameplayHost(
             }
         }
 
-        // Modale Fin de niveau (Victoire 3★ / Défaite)
         val endSummary = hud.endSummary
         if ((hud.state == GameState.VICTORY || hud.state == GameState.GAMEOVER) && endSummary != null) {
             EndScreenOverlay(
@@ -378,6 +431,25 @@ private fun Phase3GameplayHost(
                 onReplay = { engine.commands.enqueue(CommandQueue.CMD_RESTART) }
             )
         }
+    }
+}
+
+@Composable
+private fun GlassIconButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(OrbitColors.GlassSurface)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = text,
+            color = OrbitColors.TextPrimary,
+            fontWeight = FontWeight.Black,
+            fontSize = 15.sp
+        )
     }
 }
 
