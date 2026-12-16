@@ -119,10 +119,23 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveSystemBars()
+        engine.reducedMotion = isSystemReducedMotion()
         engine.resetClock()
         glView?.onResume()
         floatView?.startOverlayLoop()
         audioEngine.resumeEngine()
+    }
+
+    private fun isSystemReducedMotion(): Boolean {
+        return try {
+            android.provider.Settings.Global.getFloat(
+                contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun onPause() {
